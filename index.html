@@ -98,6 +98,10 @@ a.btn{display:inline-block;text-decoration:none;text-align:center}.bzr{display:f
 .pth .ld{display:block;padding:8px 6px;font-size:11px;color:var(--mute)}
 .pth button{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-weight:800;line-height:1;padding:0}
 @media print{header,nav,.cart,#nav{display:none!important}}
+#strukArea{display:none}
+@media print{body.printing>*:not(#strukArea){display:none!important}body.printing #strukArea{display:block!important;position:static}@page{size:58mm auto;margin:2mm}}
+.strk{width:56mm;margin:0 auto;font:12px/1.35 "Courier New",monospace;color:#000;background:#fff}
+.strk .c{text-align:center}.strk hr{border:0;border-top:1px dashed #000;margin:6px 0}.strk .r{display:flex;justify-content:space-between;gap:6px}.strk .b{font-weight:700}
 .qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}
 .qcard{border:1px solid var(--line);border-radius:calc(var(--r) - 2px);padding:14px;background:var(--surf)}
 .qno{font-size:20px;font-weight:800;color:var(--acc);cursor:pointer}
@@ -920,11 +924,16 @@ async function showTrx(t,fresh,localProof){
   h+='<button class="btn full" style="margin-top:8px" id="togMade" data-id="'+t.id+'" data-v="'+(t.is_made?0:1)+'">'+(t.is_made?'Tandai belum dibuat':'Tandai sudah dibuat')+'</button>';
   if(!t.is_paid&&hasSes)h+='<button class="btn full" style="margin-top:8px" id="editTrx">Edit pesanan (tambah / kurangi item)</button>';
   if((!t.is_paid&&hasSes)||isAdmin)h+='<button class="btn bad full" style="margin-top:8px" id="delTrx">'+(t.is_paid?'Hapus transaksi ini (owner)':'Hapus pesanan ini')+'</button>';
+  h+='<div class="row" style="margin-top:14px;gap:8px"><button class="btn" style="flex:1" id="strukPrint">Cetak struk</button><button class="btn" style="flex:1" id="strukShare">Bagikan struk</button></div>';
+  h+='<button class="btn full" style="margin-top:8px" id="strukImg">Simpan struk sebagai gambar</button>';
   h+='<button class="btn full" style="margin-top:8px" id="closeView">Tutup</button>';
   $("#viewSheet").innerHTML=h;$("#viewModal").classList.add("open");
 }
 $("#viewSheet").addEventListener("click",e=>{
   if(e.target.id==="closeView")$("#viewModal").classList.remove("open");
+  if(e.target.id==="strukPrint"&&viewTrx)strukPrint(viewTrx);
+  if(e.target.id==="strukShare"&&viewTrx)strukShare(viewTrx);
+  if(e.target.id==="strukImg"&&viewTrx)strukImage(viewTrx);
   if(e.target.id==="payLater"&&viewTrx)payExisting(viewTrx);
   if(e.target.id==="togMade")run(async()=>{
     must(await sb.rpc("ubah_status_pesanan",{p_id:+e.target.dataset.id,p_made:e.target.dataset.v==="1"}));afterChange();
@@ -934,6 +943,77 @@ $("#viewSheet").addEventListener("click",e=>{
   if(e.target.id==="editTrx"&&viewTrx)openEdit(viewTrx);
   if(e.target.id==="delTrx"&&viewTrx)hapusPesanan(viewTrx);
 });
+
+/* ---------- struk / nota pembeli ---------- */
+function strukData(t){
+  const items=t.transaction_items||[];
+  const lines=items.map(i=>({n:i.name,q:+i.qty,h:+i.price,s:+i.qty*+i.price}));
+  return{shop:(set&&set.shop_name)||"Kasir Coffee Shop",no:t.invoice_no,at:fmt(t.created_at),lines,total:+t.total,
+    method:t.method||"-",paid:!!t.is_paid,tunai:t.method==="Tunai"&&t.is_paid,diterima:+t.paid||0,kembali:+t.change_amount||0,
+    cust:t.customer_name||"",kasir:t.cashier_name||"",note:t.note||""}
+}
+function strukText(t){
+  const d=strukData(t),w=32,ln=(a,b)=>{a=String(a);b=String(b);const sp=Math.max(1,w-a.length-b.length);return a+" ".repeat(sp)+b};
+  let o=[d.shop,"-".repeat(w),d.no,d.at];
+  if(d.cust)o.push("Pemesan: "+d.cust);
+  if(d.kasir)o.push("Kasir: "+d.kasir);
+  o.push("-".repeat(w));
+  d.lines.forEach(l=>{o.push(l.n);o.push(ln("  "+l.q+" x "+rp(l.h),rp(l.s)))});
+  o.push("-".repeat(w),ln("TOTAL",rp(d.total)),ln("Metode",d.method));
+  if(d.tunai){o.push(ln("Diterima",rp(d.diterima)),ln("Kembali",rp(d.kembali)))}
+  o.push(ln("Status",d.paid?"LUNAS":"BELUM DIBAYAR"));
+  if(d.note)o.push("Catatan: "+d.note);
+  o.push("-".repeat(w),"Terima kasih sudah mampir!");
+  return o.join("\n")
+}
+function strukHtml(t){
+  const d=strukData(t),r=(a,b,c)=>'<div class="r'+(c?' '+c:'')+'"><span>'+a+'</span><span>'+b+'</span></div>';
+  return '<div class="strk"><div class="c b" style="font-size:14px">'+esc(d.shop)+'</div><div class="c">'+esc(d.at)+'</div><div class="c">'+esc(d.no)+'</div><hr>'
+   +(d.cust?r("Pemesan",esc(d.cust)):"")+(d.kasir?r("Kasir",esc(d.kasir)):"")+((d.cust||d.kasir)?"<hr>":"")
+   +d.lines.map(l=>'<div>'+esc(l.n)+'</div>'+r("&nbsp;&nbsp;"+l.q+" x "+rp(l.h),rp(l.s))).join("")
+   +'<hr>'+r("TOTAL",rp(d.total),"b")+r("Metode",esc(d.method))
+   +(d.tunai?r("Diterima",rp(d.diterima))+r("Kembali",rp(d.kembali)):"")
+   +r("Status",d.paid?"LUNAS":"BELUM DIBAYAR","b")+(d.note?'<div>Catatan: '+esc(d.note)+'</div>':"")
+   +'<hr><div class="c">Terima kasih sudah mampir!</div></div>'
+}
+function strukPrint(t){
+  let a=document.getElementById("strukArea");
+  if(!a){a=document.createElement("div");a.id="strukArea";document.body.appendChild(a)}
+  a.innerHTML=strukHtml(t);document.body.classList.add("printing");
+  const done=()=>{document.body.classList.remove("printing");removeEventListener("afterprint",done)};
+  addEventListener("afterprint",done);setTimeout(()=>window.print(),80)
+}
+function strukShare(t){
+  const txt=strukText(t),ph=String(t.customer_name||"").replace(/\D/g,"");
+  if(navigator.share){navigator.share({title:"Struk "+t.invoice_no,text:txt}).catch(()=>{});return}
+  let wa="https://wa.me/";if(ph.length>=9){wa+=(ph.startsWith("0")?"62"+ph.slice(1):ph)}
+  window.open(wa+"?text="+encodeURIComponent(txt),"_blank","noopener")
+}
+function strukImage(t){
+  const d=strukData(t),W=384,pad=16,lh=22;
+  const rows=[];const add=(txt,o)=>rows.push(Object.assign({txt},o||{}));
+  add(d.shop,{b:1,c:1,sz:20});add(d.at,{c:1});add(d.no,{c:1});add("-",{hr:1});
+  if(d.cust)add("Pemesan",{r:d.cust});if(d.kasir)add("Kasir",{r:d.kasir});if(d.cust||d.kasir)add("-",{hr:1});
+  d.lines.forEach(l=>{add(l.n);add("  "+l.q+" x "+rp(l.h),{r:rp(l.s)})});
+  add("-",{hr:1});add("TOTAL",{b:1,r:rp(d.total)});add("Metode",{r:d.method});
+  if(d.tunai){add("Diterima",{r:rp(d.diterima)});add("Kembali",{r:rp(d.kembali)})}
+  add("Status",{b:1,r:d.paid?"LUNAS":"BELUM DIBAYAR"});if(d.note)add("Catatan: "+d.note);
+  add("-",{hr:1});add("Terima kasih sudah mampir!",{c:1});
+  const cv=document.createElement("canvas");cv.width=W*2;cv.height=(rows.length*lh+pad*2)*2;
+  const x=cv.getContext("2d");x.scale(2,2);x.fillStyle="#fff";x.fillRect(0,0,W,cv.height);x.fillStyle="#000";
+  let y=pad+14;
+  rows.forEach(r=>{
+    x.font=(r.b?"bold ":"")+(r.sz||15)+"px 'Courier New',monospace";
+    if(r.hr){x.setLineDash([4,3]);x.beginPath();x.moveTo(pad,y-8);x.lineTo(W-pad,y-8);x.stroke()}
+    else if(r.c){x.textAlign="center";x.fillText(r.txt,W/2,y)}
+    else{x.textAlign="left";x.fillText(r.txt,pad,y);if(r.r!==undefined){x.textAlign="right";x.fillText(r.r,W-pad,y)}}
+    y+=lh});
+  cv.toBlob(async b=>{
+    const f=new File([b],"struk-"+String(t.invoice_no).replace(/[^\w-]/g,"")+".png",{type:"image/png"});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:"Struk "+t.invoice_no});return}catch(e){if(e&&e.name==="AbortError")return}}
+    const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)
+  },"image/png")
+}
 
 /* ---------- edit & hapus pesanan ---------- */
 function refreshAfterEdit(){

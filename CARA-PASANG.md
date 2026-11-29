@@ -20,3 +20,14 @@
 ## Tombol ada di mana
 - Tab **Antrian**: tiap kartu pesanan belum bayar punya tombol **Edit pesanan** dan **Hapus**.
 - Tab **Riwayat** → ketuk transaksi → **Edit pesanan** / **Hapus pesanan ini**.
+
+
+# Update Sagana: struk / nota pembeli
+Tidak perlu migrasi database. Ganti `index.html` dan `sw.js`, push ke GitHub (cache naik ke `kasir-v10`).
+
+Di layar **Transaksi berhasil** dan di **Riwayat → ketuk transaksi** ada 3 tombol:
+- **Cetak struk**: ukuran kertas thermal 58 mm (bisa juga Simpan sebagai PDF dari dialog cetak).
+- **Bagikan struk**: teks struk lewat menu bagikan HP (WhatsApp dll). Kalau kolom pembeli berisi nomor WA, tujuan terisi otomatis di PC.
+- **Simpan struk sebagai gambar**: PNG, bisa langsung dibagikan ke pembeli.
+
+Isi struk: nama toko, tanggal, no. invoice, pemesan, kasir, item, total, metode, uang diterima/kembalian, status lunas/belum.
