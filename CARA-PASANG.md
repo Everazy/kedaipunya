@@ -31,3 +31,9 @@ Di layar **Transaksi berhasil** dan di **Riwayat → ketuk transaksi** ada 3 tom
 - **Simpan struk sebagai gambar**: PNG, bisa langsung dibagikan ke pembeli.
 
 Isi struk: nama toko, tanggal, no. invoice, pemesan, kasir, item, total, metode, uang diterima/kembalian, status lunas/belum.
+
+
+# Update Sagana: popup struk
+Tidak perlu migrasi database. Ganti `index.html` dan `sw.js`, push ke GitHub (cache naik ke `kasir-v11`).
+
+Di layar **Transaksi berhasil** dan **Riwayat -> ketuk transaksi**, sekarang ada tombol **Lihat struk**. Kalau diklik muncul popup tampilan struk, dan di dalamnya ada tombol **Cetak struk**, **Bagikan struk**, **Simpan struk sebagai gambar**, dan **Tutup**.

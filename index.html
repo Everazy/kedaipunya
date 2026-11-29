@@ -102,6 +102,8 @@ a.btn{display:inline-block;text-decoration:none;text-align:center}.bzr{display:f
 @media print{body.printing>*:not(#strukArea){display:none!important}body.printing #strukArea{display:block!important;position:static}@page{size:58mm auto;margin:2mm}}
 .strk{width:56mm;margin:0 auto;font:12px/1.35 "Courier New",monospace;color:#000;background:#fff}
 .strk .c{text-align:center}.strk hr{border:0;border-top:1px dashed #000;margin:6px 0}.strk .r{display:flex;justify-content:space-between;gap:6px}.strk .b{font-weight:700}
+.strk-prev{background:#fff;border-radius:10px;padding:16px 14px;margin:6px 0 4px;box-shadow:0 1px 6px rgba(0,0,0,.25)}
+.strk-prev .strk{width:100%;max-width:300px;font-size:13px}
 .qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}
 .qcard{border:1px solid var(--line);border-radius:calc(var(--r) - 2px);padding:14px;background:var(--surf)}
 .qno{font-size:20px;font-weight:800;color:var(--acc);cursor:pointer}
@@ -462,6 +464,7 @@ nav button:hover{background:var(--soft)}
 <div class="modal" id="payModal"><div class="sheet" id="paySheet"></div></div>
 <div class="modal" id="viewModal"><div class="sheet" id="viewSheet"></div></div>
 <div class="modal" id="editModal"><div class="sheet" id="editSheet"></div></div>
+<div class="modal" id="strukModal"><div class="sheet" id="strukSheet"></div></div>
 <div class="modal" id="camModal"><div class="sheet">
   <h2>Foto bukti transaksi</h2>
   <video id="vid" autoplay playsinline muted></video>
@@ -924,16 +927,13 @@ async function showTrx(t,fresh,localProof){
   h+='<button class="btn full" style="margin-top:8px" id="togMade" data-id="'+t.id+'" data-v="'+(t.is_made?0:1)+'">'+(t.is_made?'Tandai belum dibuat':'Tandai sudah dibuat')+'</button>';
   if(!t.is_paid&&hasSes)h+='<button class="btn full" style="margin-top:8px" id="editTrx">Edit pesanan (tambah / kurangi item)</button>';
   if((!t.is_paid&&hasSes)||isAdmin)h+='<button class="btn bad full" style="margin-top:8px" id="delTrx">'+(t.is_paid?'Hapus transaksi ini (owner)':'Hapus pesanan ini')+'</button>';
-  h+='<div class="row" style="margin-top:14px;gap:8px"><button class="btn" style="flex:1" id="strukPrint">Cetak struk</button><button class="btn" style="flex:1" id="strukShare">Bagikan struk</button></div>';
-  h+='<button class="btn full" style="margin-top:8px" id="strukImg">Simpan struk sebagai gambar</button>';
+  h+='<button class="btn full" style="margin-top:14px" id="strukView">Lihat struk</button>';
   h+='<button class="btn full" style="margin-top:8px" id="closeView">Tutup</button>';
   $("#viewSheet").innerHTML=h;$("#viewModal").classList.add("open");
 }
 $("#viewSheet").addEventListener("click",e=>{
   if(e.target.id==="closeView")$("#viewModal").classList.remove("open");
-  if(e.target.id==="strukPrint"&&viewTrx)strukPrint(viewTrx);
-  if(e.target.id==="strukShare"&&viewTrx)strukShare(viewTrx);
-  if(e.target.id==="strukImg"&&viewTrx)strukImage(viewTrx);
+  if(e.target.id==="strukView"&&viewTrx)strukView(viewTrx);
   if(e.target.id==="payLater"&&viewTrx)payExisting(viewTrx);
   if(e.target.id==="togMade")run(async()=>{
     must(await sb.rpc("ubah_status_pesanan",{p_id:+e.target.dataset.id,p_made:e.target.dataset.v==="1"}));afterChange();
@@ -976,6 +976,20 @@ function strukHtml(t){
    +r("Status",d.paid?"LUNAS":"BELUM DIBAYAR","b")+(d.note?'<div>Catatan: '+esc(d.note)+'</div>':"")
    +'<hr><div class="c">Terima kasih sudah mampir!</div></div>'
 }
+function strukView(t){
+  $("#strukSheet").innerHTML='<h2>Struk</h2><div class="strk-prev">'+strukHtml(t)+'</div>'
+    +'<div class="row" style="margin-top:14px;gap:8px"><button class="btn" style="flex:1" id="strukPrint">Cetak struk</button><button class="btn" style="flex:1" id="strukShare">Bagikan struk</button></div>'
+    +'<button class="btn full" style="margin-top:8px" id="strukImg">Simpan struk sebagai gambar</button>'
+    +'<button class="btn full" style="margin-top:8px" id="closeStruk">Tutup</button>';
+  $("#strukModal").classList.add("open");
+}
+$("#strukSheet").addEventListener("click",e=>{
+  if(e.target.id==="closeStruk")$("#strukModal").classList.remove("open");
+  if(e.target.id==="strukPrint"&&viewTrx)strukPrint(viewTrx);
+  if(e.target.id==="strukShare"&&viewTrx)strukShare(viewTrx);
+  if(e.target.id==="strukImg"&&viewTrx)strukImage(viewTrx);
+});
+$("#strukModal").addEventListener("click",e=>{if(e.target.id==="strukModal")e.target.classList.remove("open")});
 function strukPrint(t){
   let a=document.getElementById("strukArea");
   if(!a){a=document.createElement("div");a.id="strukArea";document.body.appendChild(a)}
