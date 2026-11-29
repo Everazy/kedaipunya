@@ -457,6 +457,7 @@ nav button:hover{background:var(--soft)}
 <div class="modal" id="moreModal"><div class="sheet" id="moreSheet"></div></div>
 <div class="modal" id="payModal"><div class="sheet" id="paySheet"></div></div>
 <div class="modal" id="viewModal"><div class="sheet" id="viewSheet"></div></div>
+<div class="modal" id="editModal"><div class="sheet" id="editSheet"></div></div>
 <div class="modal" id="camModal"><div class="sheet">
   <h2>Foto bukti transaksi</h2>
   <video id="vid" autoplay playsinline muted></video>
@@ -917,7 +918,8 @@ async function showTrx(t,fresh,localProof){
   if(proofUrl)h+='<p class="mute" style="margin:12px 0 6px">Bukti transaksi</p><img class="big" src="'+proofUrl+'" alt="Bukti transaksi">';
   if(!t.is_paid)h+='<button class="btn pri full" style="margin-top:14px" id="payLater">Bayar sekarang</button>';
   h+='<button class="btn full" style="margin-top:8px" id="togMade" data-id="'+t.id+'" data-v="'+(t.is_made?0:1)+'">'+(t.is_made?'Tandai belum dibuat':'Tandai sudah dibuat')+'</button>';
-  if(isAdmin)h+='<button class="btn bad full" style="margin-top:8px" id="delTrx" data-id="'+t.id+'" data-proof="'+esc(t.proof_path||"")+'">Hapus transaksi ini</button>';
+  if(!t.is_paid&&hasSes)h+='<button class="btn full" style="margin-top:8px" id="editTrx">Edit pesanan (tambah / kurangi item)</button>';
+  if((!t.is_paid&&hasSes)||isAdmin)h+='<button class="btn bad full" style="margin-top:8px" id="delTrx">'+(t.is_paid?'Hapus transaksi ini (owner)':'Hapus pesanan ini')+'</button>';
   h+='<button class="btn full" style="margin-top:8px" id="closeView">Tutup</button>';
   $("#viewSheet").innerHTML=h;$("#viewModal").classList.add("open");
 }
@@ -929,18 +931,93 @@ $("#viewSheet").addEventListener("click",e=>{
     $("#viewModal").classList.remove("open");
     if(!$("#riwayat").classList.contains("hide"))await renderHist();
   });
-  if(e.target.id==="delTrx"&&isAdmin){
-    const id=e.target.dataset.id,pf=e.target.dataset.proof;
-    if(confirm("Hapus transaksi ini? Tindakan ini tidak bisa dibatalkan."))run(async()=>{
-      const d=must(await sb.from("transactions").delete().eq("id",id).select());
-      if(!d.length)throw new Error("Transaksi tidak terhapus (tidak ada izin atau sudah tidak ada).");
-      if(pf)await sb.storage.from("payment-proofs").remove([pf]);
-      $("#viewModal").classList.remove("open");
-      if(!$("#riwayat").classList.contains("hide"))await renderHist();
-      if(!$("#laporan").classList.contains("hide"))await renderReport();
+  if(e.target.id==="editTrx"&&viewTrx)openEdit(viewTrx);
+  if(e.target.id==="delTrx"&&viewTrx)hapusPesanan(viewTrx);
+});
+
+/* ---------- edit & hapus pesanan ---------- */
+function refreshAfterEdit(){
+  afterChange();
+  if(!$("#antrian").classList.contains("hide"))renderQueue(true).catch(()=>{});
+  if(!$("#laporan").classList.contains("hide")){renderCups().catch(()=>{});if(hasSes)renderReport().catch(()=>{})}
+}
+function hapusPesanan(t){
+  if(!hasSes)return;
+  if(t.is_paid&&!isAdmin){toast("Pesanan yang sudah dibayar hanya bisa dihapus oleh owner.",4000);return}
+  const msg=(t.is_paid?"Hapus transaksi LUNAS ":"Hapus pesanan ")+qNo(t)+(t.customer_name?" atas nama "+t.customer_name:"")+" senilai "+rp(t.total)+"?\n\nTindakan ini tidak bisa dibatalkan.";
+  if(!confirm(msg))return;
+  run(async()=>{
+    if(!navigator.onLine)throw new Error("Hapus pesanan butuh internet.");
+    must(await sb.rpc("hapus_pesanan",{p_id:+t.id}));
+    if(t.proof_path){try{await sb.storage.from("payment-proofs").remove([t.proof_path])}catch(x){}}
+    $("#viewModal").classList.remove("open");$("#editModal").classList.remove("open");
+    toast("Pesanan "+qNo(t)+" dihapus.",3500);
+    if(!$("#riwayat").classList.contains("hide"))await renderHist();
+    refreshAfterEdit();
+  });
+}
+let ed=null;
+function openEdit(t){
+  if(t.is_paid){toast("Pesanan yang sudah dibayar tidak bisa diedit.",4000);return}
+  const its=t.transaction_items||[];
+  if(its.some(i=>i.menu_item_id==null)){alert("Pesanan ini memuat menu yang sudah dihapus dari daftar, jadi tidak bisa diedit. Hapus pesanan lalu buat ulang.");return}
+  ed={t:t,items:its.map(i=>({id:i.menu_item_id,name:i.name,price:+i.price,qty:i.qty})),note:t.note||"",customer:t.customer_name||"",q:""};
+  $("#viewModal").classList.remove("open");drawEdit();$("#editModal").classList.add("open");
+}
+const edTotal=()=>ed.items.reduce((a,i)=>a+i.price*i.qty,0);
+function edResHtml(){
+  const q=ed.q.trim().toLowerCase();
+  const L=menu.filter(m=>!q||m.name.toLowerCase().indexOf(q)>=0||String(m.cat||"").toLowerCase().indexOf(q)>=0).slice(0,8);
+  return L.length?L.map(m=>'<button class="btn" type="button" data-ea="'+m.id+'" style="justify-content:space-between;display:flex;width:100%;margin-top:6px"><span>'+esc(m.name)+'</span><b>'+rp(m.price)+'</b></button>').join(""):'<div class="mute" style="margin-top:6px">Menu tidak ditemukan.</div>';
+}
+function drawEdit(){
+  const tot=edTotal(),old=+ed.t.total,bad=!ed.items.length||!ed.customer.trim();
+  let h='<h2>Edit pesanan '+esc(qNo(ed.t))+'</h2><div class="mute" style="margin-bottom:8px">Belum dibayar. Tambah, kurangi, atau hapus item. Harga item lama tidak berubah.</div>';
+  h+=ed.items.length?ed.items.map(i=>'<div class="line"><div><b>'+esc(i.name)+'</b><div class="mute">'+rp(i.price)+' x '+i.qty+' = '+rp(i.price*i.qty)+'</div></div><div class="qty"><button type="button" data-em="'+i.id+'" aria-label="Kurangi">-</button><span>'+i.qty+'</span><button type="button" data-ep="'+i.id+'" aria-label="Tambah">+</button><button type="button" data-ex="'+i.id+'" aria-label="Hapus item" style="color:var(--bad)">&times;</button></div></div>').join(""):'<div class="empty" style="padding:14px">Semua item dihapus. Tambah item lagi, atau batalkan seluruh pesanan dengan tombol Hapus pesanan di bawah.</div>';
+  h+='<div class="row sp" style="margin:10px 0"><span class="mute">Total'+(tot!==old?' (sebelumnya '+rp(old)+')':'')+'</span><span class="total">'+rp(tot)+'</span></div>';
+  h+='<label for="edQ">Tambah menu</label><input id="edQ" value="'+esc(ed.q)+'" placeholder="Cari menu untuk ditambahkan" autocomplete="off"><div id="edRes">'+edResHtml()+'</div>';
+  h+='<label for="edCust">Nama pemesan (wajib)</label><input id="edCust" value="'+esc(ed.customer)+'" autocomplete="off">';
+  h+='<label for="edNote">Catatan pesanan (opsional)</label><input id="edNote" value="'+esc(ed.note)+'" maxlength="200" placeholder="Contoh: tanpa gula" autocomplete="off">';
+  h+='<div class="row" style="margin-top:14px"><button class="btn pri" style="flex:1" id="edSave"'+(bad?' disabled':'')+'>Simpan perubahan</button><button class="btn" id="edCancel">Batal</button></div>';
+  h+='<button class="btn bad full" style="margin-top:8px" id="edDel">Hapus pesanan ini</button>';
+  $("#editSheet").innerHTML=h;
+}
+$("#editSheet").addEventListener("click",e=>{
+  if(!ed)return;
+  const b=e.target.closest("button");if(!b)return;
+  const d=b.dataset,find=id=>ed.items.find(i=>i.id==id);
+  if(d.ep!==undefined){const i=find(d.ep);if(i)i.qty++;drawEdit()}
+  else if(d.em!==undefined){const i=find(d.em);if(i){i.qty--;if(i.qty<=0)ed.items=ed.items.filter(x=>x!==i)}drawEdit()}
+  else if(d.ex!==undefined){ed.items=ed.items.filter(i=>i.id!=d.ex);drawEdit()}
+  else if(d.ea!==undefined){
+    const i=find(d.ea);
+    if(i)i.qty++;else{const m=menu.find(x=>x.id==d.ea);if(m)ed.items.push({id:m.id,name:m.name,price:m.price,qty:1})}
+    drawEdit();
+  }
+  else if(b.id==="edCancel"){$("#editModal").classList.remove("open");ed=null}
+  else if(b.id==="edDel"){const t=ed.t;hapusPesanan(t)}
+  else if(b.id==="edSave"){
+    run(async()=>{
+      if(!navigator.onLine)throw new Error("Edit pesanan butuh internet.");
+      b.disabled=true;b.textContent="Menyimpan...";
+      try{
+        const r=must(await sb.rpc("ubah_pesanan",{p_id:+ed.t.id,p_items:ed.items.map(i=>({id:i.id,qty:i.qty})),p_note:ed.note.trim()||null,p_customer:ed.customer.trim()||null}));
+        $("#editModal").classList.remove("open");
+        toast("Pesanan "+qNo(ed.t)+" diperbarui. Total "+rp(r.total)+(r.is_made?"":" (masuk antrian belum dibuat)"),5000);
+        ed=null;
+        if(!$("#riwayat").classList.contains("hide"))await renderHist();
+        refreshAfterEdit();
+      }catch(err){b.disabled=false;b.textContent="Simpan perubahan";throw err}
     });
   }
 });
+$("#editSheet").addEventListener("input",e=>{
+  if(!ed)return;
+  if(e.target.id==="edQ"){ed.q=e.target.value;$("#edRes").innerHTML=edResHtml()}
+  else if(e.target.id==="edCust"){ed.customer=e.target.value;$("#edSave").disabled=!ed.items.length||!ed.customer.trim()}
+  else if(e.target.id==="edNote")ed.note=e.target.value;
+});
+$("#editModal").addEventListener("click",e=>{if(e.target.id==="editModal"){$("#editModal").classList.remove("open");ed=null}});
 
 /* ---------- riwayat ---------- */
 async function renderHist(){
@@ -1401,7 +1478,8 @@ async function renderQueue(quiet){
     +(t.transaction_items||[]).map(i=>'<div>'+i.qty+' x '+esc(i.name)+'</div>').join("")
     +(t.note?'<div style="margin-top:6px"><b>Catatan:</b> '+esc(t.note)+'</div>':'')
     +'<div class="row wrap" style="margin:10px 0"><span class="tag'+(t.is_paid?'':' red')+'">'+(t.is_paid?'Sudah bayar':'Belum bayar')+'</span><span class="tag">'+(t.is_made?'Sudah dibuat':'Belum dibuat')+'</span></div>'
-    +'<div class="row"><button class="btn'+(t.is_made?'':' pri')+'" style="flex:1" data-qm="'+t.id+'" data-v="'+(t.is_made?0:1)+'">'+(t.is_made?'Batal dibuat':'Sudah dibuat')+'</button>'+(t.is_paid?'':'<button class="btn" data-qp="'+t.id+'">Bayar</button>')+'</div></div>').join("")
+    +'<div class="row"><button class="btn'+(t.is_made?'':' pri')+'" style="flex:1" data-qm="'+t.id+'" data-v="'+(t.is_made?0:1)+'">'+(t.is_made?'Batal dibuat':'Sudah dibuat')+'</button>'+(t.is_paid?'':'<button class="btn" data-qp="'+t.id+'">Bayar</button>')+'</div>'
+    +((!t.is_paid||isAdmin)?'<div class="row" style="margin-top:8px">'+(t.is_paid?'':'<button class="btn" style="flex:1" data-qe="'+t.id+'">Edit pesanan</button>')+'<button class="btn bad" style="flex:1" data-qd="'+t.id+'">Hapus</button></div>':'')+'</div>').join("")
     :'<div class="empty" style="grid-column:1/-1">'+(qMode==="unmade"?"Tidak ada pesanan yang menunggu.":"Tidak ada pesanan.")+'</div>';
 }
 const qToday=()=>new Date(ranges().today+tz).toISOString().slice(0,10);
@@ -1409,7 +1487,9 @@ $("#qSeg").addEventListener("click",e=>{const b=e.target.closest("[data-qs]");if
 $("#qFrom").onchange=$("#qTo").onchange=()=>run(()=>renderQueue());
 $("#qAll").onclick=()=>{$("#qFrom").value="";$("#qTo").value="";run(()=>renderQueue())};
 $("#qList").addEventListener("click",e=>{
-  const m=e.target.closest("[data-qm]"),p=e.target.closest("[data-qp]"),d=e.target.closest("[data-qt]");
+  const m=e.target.closest("[data-qm]"),p=e.target.closest("[data-qp]"),d=e.target.closest("[data-qt]"),qe=e.target.closest("[data-qe]"),qd=e.target.closest("[data-qd]");
+  if(qe){const t=qList.find(x=>x.id==qe.dataset.qe);if(t)openEdit(t);return}
+  if(qd){const t=qList.find(x=>x.id==qd.dataset.qd);if(t)hapusPesanan(t);return}
   if(m)run(async()=>{must(await sb.rpc("ubah_status_pesanan",{p_id:+m.dataset.qm,p_made:m.dataset.v==="1"}));await renderQueue(true);pollQueue()});
   else if(p){const t=qList.find(x=>x.id==p.dataset.qp);if(t)payExisting(t)}
   else if(d){const t=qList.find(x=>x.id==d.dataset.qt);if(t)showTrx(t)}
